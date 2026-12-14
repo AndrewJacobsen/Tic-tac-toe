@@ -65,6 +65,68 @@
       background: var(--paper);
     }
 
+    .scoreboard {
+      display: grid;
+      gap: 8px;
+    }
+
+    .scoreboard-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .scoreboard-header h2 {
+      margin: 0;
+      font-size: 1rem;
+    }
+
+    #reset-scores {
+      min-height: 44px;
+      padding: 0 8px;
+      border: 0;
+      border-radius: 8px;
+      color: var(--green);
+      background: transparent;
+      font-size: .875rem;
+      text-decoration: underline;
+      cursor: pointer;
+    }
+
+    #reset-scores:disabled {
+      color: #53655d;
+      cursor: default;
+      text-decoration: none;
+    }
+
+    .scores {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 8px;
+      margin: 0;
+    }
+
+    .score {
+      padding: 8px 4px;
+      border: 1px solid #d4ddcc;
+      border-radius: 8px;
+      text-align: center;
+    }
+
+    .score dt { font-size: .875rem; }
+
+    .score dd {
+      margin: 2px 0 0;
+      font-size: 1.5rem;
+      font-weight: 750;
+      font-variant-numeric: tabular-nums;
+      overflow-wrap: anywhere;
+    }
+
+    #score-x { color: purple; }
+    #score-o { color: var(--coral); }
+
     #status {
       margin: 0;
       padding: 9px;
@@ -136,6 +198,17 @@
           <option value="unbeatable">Computer · Unbeatable</option>
         </select>
       </label>
+      <section class="scoreboard" aria-labelledby="scoreboard-title">
+        <div class="scoreboard-header">
+          <h2 id="scoreboard-title">Scoreboard</h2>
+          <button id="reset-scores" type="button" disabled>Reset scores</button>
+        </div>
+        <dl class="scores">
+          <div class="score"><dt>X wins</dt><dd id="score-x">0</dd></div>
+          <div class="score"><dt>Draws</dt><dd id="score-draws">0</dd></div>
+          <div class="score"><dt>O wins</dt><dd id="score-o">0</dd></div>
+        </dl>
+      </section>
       <p id="status" role="status" aria-atomic="true">X’s turn</p>
       <div id="board" role="group" aria-label="Tic-tac-toe board"></div>
       <button id="new-round" type="button">New round</button>
@@ -202,6 +275,14 @@
     const status = document.querySelector('#status');
     const boardElement = document.querySelector('#board');
     const newRound = document.querySelector('#new-round');
+    const resetScores = document.querySelector('#reset-scores');
+    const scoreElements = {
+      X: document.querySelector('#score-x'),
+      draws: document.querySelector('#score-draws'),
+      O: document.querySelector('#score-o'),
+    };
+    const scoreStorageKey = 'tic-tac-toe.scores.v1';
+    const scoresByMode = loadScores();
     const board = Array(9).fill('');
     const squares = board.map((_, index) => {
       const square = document.createElement('button');
@@ -215,9 +296,52 @@
     let turn = 'X';
     let computerTimer;
 
-    function render() {
+    function emptyScores() {
+      return { X: 0, draws: 0, O: 0 };
+    }
+
+    function loadScores() {
+      const scores = Object.fromEntries(
+        Array.from(mode.options, (option) => [option.value, emptyScores()])
+      );
+
+      try {
+        const saved = JSON.parse(localStorage.getItem(scoreStorageKey));
+        for (const [gameMode, totals] of Object.entries(scores)) {
+          for (const outcome of Object.keys(totals)) {
+            const count = saved?.[gameMode]?.[outcome];
+            if (Number.isSafeInteger(count) && count >= 0) totals[outcome] = count;
+          }
+        }
+      } catch {
+        // The scoreboard still works in memory if browser storage is unavailable.
+      }
+      return scores;
+    }
+
+    function saveScores() {
+      try {
+        localStorage.setItem(scoreStorageKey, JSON.stringify(scoresByMode));
+      } catch {
+        // Keep the current totals available for the rest of this visit.
+      }
+    }
+
+    function renderScores() {
+      const scores = scoresByMode[mode.value];
+      for (const [outcome, element] of Object.entries(scoreElements)) {
+        element.textContent = scores[outcome];
+      }
+      resetScores.disabled = Object.values(scores).every((count) => count === 0);
+    }
+
+    function roundResult() {
       const line = winningLine(board);
-      const draw = !line && board.every(Boolean);
+      if (line) return { outcome: board[line[0]], line };
+      return { outcome: board.every(Boolean) ? 'draws' : null, line };
+    }
+
+    function render({ outcome, line } = roundResult()) {
       const computerTurn = mode.value !== 'local' && turn === 'O';
 
       squares.forEach((square, index) => {
@@ -228,13 +352,13 @@
         square.dataset.mark = mark;
         square.classList.toggle('winner', Boolean(line?.includes(index)));
         square.setAttribute('aria-label', `Row ${row}, column ${column}, ${mark || 'empty'}`);
-        square.setAttribute('aria-disabled', String(Boolean(mark || line || draw || computerTurn)));
+        square.setAttribute('aria-disabled', String(Boolean(mark || outcome || computerTurn)));
       });
 
       let message;
       if (line) {
-        message = `${board[line[0]]} wins!`;
-      } else if (draw) {
+        message = `${outcome} wins!`;
+      } else if (outcome === 'draws') {
         message = 'It’s a draw.';
       } else if (computerTurn) {
         message = 'Computer’s turn (O)';
@@ -247,14 +371,22 @@
     function placeMark(index) {
       board[index] = turn;
       turn = otherPlayer(turn);
-      render();
+
+      const result = roundResult();
+      if (result.outcome) {
+        scoresByMode[mode.value][result.outcome]++;
+        saveScores();
+        renderScores();
+      }
+      render(result);
+      return result.outcome;
     }
 
     function play(index) {
       if (squares[index].getAttribute('aria-disabled') === 'true') return;
-      placeMark(index);
+      const outcome = placeMark(index);
 
-      if (mode.value !== 'local' && !winningLine(board) && board.includes('')) {
+      if (mode.value !== 'local' && !outcome) {
         computerTimer = setTimeout(() => {
           placeMark(computerMove(board, mode.value));
         }, 250);
@@ -269,7 +401,18 @@
     }
 
     newRound.addEventListener('click', resetRound);
-    mode.addEventListener('change', resetRound);
+    mode.addEventListener('change', () => {
+      resetRound();
+      renderScores();
+    });
+    resetScores.addEventListener('click', () => {
+      const modeLabel = mode.selectedOptions[0].textContent;
+      if (!window.confirm(`Reset scores for ${modeLabel}?`)) return;
+      scoresByMode[mode.value] = emptyScores();
+      saveScores();
+      renderScores();
+    });
+    renderScores();
     render();
   </script>
 </body>
