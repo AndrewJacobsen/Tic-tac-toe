@@ -1,0 +1,276 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tic-tac-toe</title>
+  <style>
+    :root {
+      color-scheme: light;
+      font-family: system-ui, sans-serif;
+      color: #172e2a;
+      background: #f0f3e9;
+      --paper: #fffef8;
+      --ink: #172e2a;
+      --green: #236650;
+      --coral: #a53f2c;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      min-height: 100vh;
+      margin: 0;
+      display: grid;
+      place-items: center;
+      padding: 24px 16px;
+    }
+
+    main { width: min(100%, 420px); }
+
+    h1 {
+      margin: 0 0 20px;
+      font: 700 clamp(2.75rem, 10vw, 4.5rem)/1 Georgia, serif;
+      letter-spacing: -.07em;
+      text-align: center;
+    }
+
+    .game {
+      display: grid;
+      gap: 16px;
+      padding: clamp(16px, 5vw, 24px);
+      border: 1px solid #d4ddcc;
+      border-radius: 24px;
+      background: var(--paper);
+      box-shadow: 0 12px 32px #172e2a14;
+    }
+
+    .mode {
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr);
+      align-items: center;
+      gap: 12px;
+      font-weight: 650;
+    }
+
+    button, select { font: inherit; }
+
+    select {
+      width: 100%;
+      min-height: 44px;
+      padding: 6px 8px;
+      border: 1px solid #9caa9e;
+      border-radius: 8px;
+      color: var(--ink);
+      background: var(--paper);
+    }
+
+    #status {
+      margin: 0;
+      padding: 9px;
+      border-radius: 8px;
+      background: #eff3e9;
+      text-align: center;
+      font-weight: 700;
+    }
+
+    #board {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 8px;
+      padding: 8px;
+      border-radius: 16px;
+      background: var(--ink);
+    }
+
+    .square {
+      display: grid;
+      place-items: center;
+      aspect-ratio: 1;
+      min-width: 0;
+      padding: 0;
+      border: 0;
+      border-radius: 8px;
+      background: #f5f7ef;
+      color: purple;
+      font-size: clamp(2rem, 12vw, 4.25rem);
+      font-weight: 750;
+      line-height: 1;
+    }
+
+    .square[data-mark="O"] { color: var(--coral); }
+    .square[aria-disabled="false"] { cursor: pointer; }
+    .square[aria-disabled="false"]:hover { background: #e0ebda; }
+    .square.winner { background: #cce6cb; }
+    .square.winner[data-mark="O"] { background: #f6d9cd; }
+
+    #new-round {
+      min-height: 44px;
+      border: 0;
+      border-radius: 8px;
+      background: var(--ink);
+      color: var(--paper);
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    #new-round:hover { background: var(--green); }
+
+    :focus-visible {
+      outline: 3px solid #aa461f;
+      outline-offset: 2px;
+    }
+
+    .square:focus-visible { outline-offset: -5px; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Tic-tac-toe</h1>
+    <section class="game" aria-label="Game">
+      <label class="mode" for="mode">
+        Mode
+        <select id="mode">
+          <option value="local" selected>Two players</option>
+          <option value="easy">Computer · Easy</option>
+          <option value="unbeatable">Computer · Unbeatable</option>
+        </select>
+      </label>
+      <p id="status" role="status" aria-atomic="true">X’s turn</p>
+      <div id="board" role="group" aria-label="Tic-tac-toe board"></div>
+      <button id="new-round" type="button">New round</button>
+    </section>
+  </main>
+
+  <script>
+    const winningLines = [
+      [0, 1, 2], [3, 4, 5], [6, 7, 8],
+      [0, 3, 6], [1, 4, 7], [2, 5, 8],
+      [0, 4, 8], [2, 4, 6],
+    ];
+
+    function winningLine(board) {
+      return winningLines.find(([first, second, third]) =>
+        board[first] && board[first] === board[second] && board[first] === board[third]
+      );
+    }
+
+    function openSquares(board) {
+      return board.flatMap((mark, index) => mark ? [] : [index]);
+    }
+
+    function otherPlayer(player) {
+      return player === 'X' ? 'O' : 'X';
+    }
+
+    // Score terminal boards from O's perspective, then work back to the current move.
+    function minimax(board, player) {
+      const line = winningLine(board);
+      if (line) return board[line[0]] === 'O' ? 1 : -1;
+
+      const moves = openSquares(board);
+      if (moves.length === 0) return 0;
+
+      const scores = moves.map((index) => {
+        board[index] = player;
+        const score = minimax(board, otherPlayer(player));
+        board[index] = '';
+        return score;
+      });
+      return player === 'O' ? Math.max(...scores) : Math.min(...scores);
+    }
+
+    function computerMove(board, mode) {
+      const moves = openSquares(board);
+      if (mode === 'easy') return moves[Math.floor(Math.random() * moves.length)];
+
+      let bestMove = moves[0];
+      let bestScore = -Infinity;
+      for (const index of moves) {
+        board[index] = 'O';
+        const score = minimax(board, 'X');
+        board[index] = '';
+        if (score > bestScore) {
+          bestScore = score;
+          bestMove = index;
+        }
+      }
+      return bestMove;
+    }
+
+    const mode = document.querySelector('#mode');
+    const status = document.querySelector('#status');
+    const boardElement = document.querySelector('#board');
+    const newRound = document.querySelector('#new-round');
+    const board = Array(9).fill('');
+    const squares = board.map((_, index) => {
+      const square = document.createElement('button');
+      square.className = 'square';
+      square.type = 'button';
+      square.addEventListener('click', () => play(index));
+      boardElement.append(square);
+      return square;
+    });
+
+    let turn = 'X';
+    let computerTimer;
+
+    function render() {
+      const line = winningLine(board);
+      const draw = !line && board.every(Boolean);
+      const computerTurn = mode.value !== 'local' && turn === 'O';
+
+      squares.forEach((square, index) => {
+        const mark = board[index];
+        const row = Math.floor(index / 3) + 1;
+        const column = index % 3 + 1;
+        square.textContent = mark;
+        square.dataset.mark = mark;
+        square.classList.toggle('winner', Boolean(line?.includes(index)));
+        square.setAttribute('aria-label', `Row ${row}, column ${column}, ${mark || 'empty'}`);
+        square.setAttribute('aria-disabled', String(Boolean(mark || line || draw || computerTurn)));
+      });
+
+      let message;
+      if (line) {
+        message = `${board[line[0]]} wins!`;
+      } else if (draw) {
+        message = 'It’s a draw.';
+      } else if (computerTurn) {
+        message = 'Computer’s turn (O)';
+      } else {
+        message = `${turn}’s turn`;
+      }
+      if (status.textContent !== message) status.textContent = message;
+    }
+
+    function placeMark(index) {
+      board[index] = turn;
+      turn = otherPlayer(turn);
+      render();
+    }
+
+    function play(index) {
+      if (squares[index].getAttribute('aria-disabled') === 'true') return;
+      placeMark(index);
+
+      if (mode.value !== 'local' && !winningLine(board) && board.includes('')) {
+        computerTimer = setTimeout(() => {
+          placeMark(computerMove(board, mode.value));
+        }, 250);
+      }
+    }
+
+    function resetRound() {
+      clearTimeout(computerTimer);
+      board.fill('');
+      turn = 'X';
+      render();
+    }
+
+    newRound.addEventListener('click', resetRound);
+    mode.addEventListener('change', resetRound);
+    render();
+  </script>
+</body>
+</html>
